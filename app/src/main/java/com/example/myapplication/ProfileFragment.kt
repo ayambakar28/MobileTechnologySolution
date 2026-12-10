@@ -11,10 +11,14 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.data.AppRepository
 import com.example.myapplication.data.ItemStatus
+import com.example.myapplication.data.RemoteRepository
+import com.example.myapplication.data.readableMessage
 import com.example.myapplication.databinding.FragmentProfileBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.launch
 
 class ProfileFragment : Fragment() {
 
@@ -75,11 +79,13 @@ class ProfileFragment : Fragment() {
                 .setMessage(R.string.profile_logout_confirm)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.profile_logout) { _, _ ->
-                    AppRepository.setLoggedIn(requireContext(), false)
-                    val intent = Intent(requireContext(), LoginActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        RemoteRepository.signOut()
+                        val intent = Intent(requireContext(), LoginActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                        }
+                        startActivity(intent)
                     }
-                    startActivity(intent)
                 }
                 .show()
         }
@@ -142,13 +148,21 @@ class ProfileFragment : Fragment() {
             .setView(container)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ ->
-                val newName = etName.text.toString().trim()
-                val newCampus = etCampus.text.toString().trim()
-                if (newName.isNotEmpty()) AppRepository.currentUser.name = newName
-                if (newCampus.isNotEmpty()) AppRepository.currentUser.campus = newCampus
-                AppRepository.saveUserPrefs(ctx)
-                renderProfile()
-                Toast.makeText(ctx, "Profile updated", Toast.LENGTH_SHORT).show()
+                val user = AppRepository.currentUser
+                val newName = etName.text.toString().trim().ifEmpty { user.name }
+                val newCampus = etCampus.text.toString().trim().ifEmpty { user.campus }
+                viewLifecycleOwner.lifecycleScope.launch {
+                    runCatching { RemoteRepository.updateProfile(newName, newCampus) }
+                        .onSuccess {
+                            user.name = newName
+                            user.campus = newCampus
+                            renderProfile()
+                            Toast.makeText(ctx, "Profile updated", Toast.LENGTH_SHORT).show()
+                        }
+                        .onFailure {
+                            Toast.makeText(ctx, "Couldn't update profile: ${it.readableMessage()}", Toast.LENGTH_LONG).show()
+                        }
+                }
             }
             .show()
     }

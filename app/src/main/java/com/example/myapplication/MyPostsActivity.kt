@@ -12,12 +12,16 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.data.AppRepository
 import com.example.myapplication.data.ItemStatus
+import com.example.myapplication.data.RemoteRepository
 import com.example.myapplication.data.ReportItem
+import com.example.myapplication.data.readableMessage
 import com.example.myapplication.databinding.ActivityMyPostsBinding
 import com.example.myapplication.ui.MyPostsAdapter
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.launch
 
 class MyPostsActivity : AppCompatActivity() {
 
@@ -118,15 +122,11 @@ class MyPostsActivity : AppCompatActivity() {
                     true
                 }
                 R.id.action_mark_found -> {
-                    AppRepository.updateItemStatus(item.id, ItemStatus.FOUND)
-                    renderList()
-                    Toast.makeText(this, "Marked as Found", Toast.LENGTH_SHORT).show()
+                    changeStatus(item, ItemStatus.FOUND, "Marked as Found")
                     true
                 }
                 R.id.action_mark_returned -> {
-                    AppRepository.updateItemStatus(item.id, ItemStatus.RETURNED)
-                    renderList()
-                    Toast.makeText(this, "Marked as Returned", Toast.LENGTH_SHORT).show()
+                    changeStatus(item, ItemStatus.RETURNED, "Marked as Returned")
                     true
                 }
                 R.id.action_delete -> {
@@ -135,8 +135,14 @@ class MyPostsActivity : AppCompatActivity() {
                         .setMessage("Delete '${item.title}'?")
                         .setNegativeButton(android.R.string.cancel, null)
                         .setPositiveButton(R.string.action_delete) { _, _ ->
-                            AppRepository.deleteItem(item.id)
-                            renderList()
+                            lifecycleScope.launch {
+                                runCatching { RemoteRepository.deleteItem(item.id) }
+                                    .onSuccess {
+                                        AppRepository.deleteItem(item.id)
+                                        renderList()
+                                    }
+                                    .onFailure { showError(it) }
+                            }
                         }
                         .show()
                     true
@@ -145,6 +151,22 @@ class MyPostsActivity : AppCompatActivity() {
             }
         }
         popup.show()
+    }
+
+    private fun changeStatus(item: ReportItem, status: ItemStatus, message: String) {
+        lifecycleScope.launch {
+            runCatching { RemoteRepository.updateStatus(item.id, status) }
+                .onSuccess {
+                    AppRepository.updateItemStatus(item.id, status)
+                    renderList()
+                    Toast.makeText(this@MyPostsActivity, message, Toast.LENGTH_SHORT).show()
+                }
+                .onFailure { showError(it) }
+        }
+    }
+
+    private fun showError(e: Throwable) {
+        Toast.makeText(this, "Couldn't save change: ${e.readableMessage()}", Toast.LENGTH_LONG).show()
     }
 
     private fun renderList() {

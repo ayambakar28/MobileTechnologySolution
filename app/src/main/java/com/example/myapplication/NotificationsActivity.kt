@@ -9,11 +9,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.data.AppRepository
 import com.example.myapplication.data.NotifType
+import com.example.myapplication.data.RemoteRepository
+import com.example.myapplication.data.readableMessage
 import com.example.myapplication.databinding.ActivityNotificationsBinding
 import com.example.myapplication.ui.NotificationAdapter
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.launch
 
 class NotificationsActivity : AppCompatActivity() {
 
@@ -96,10 +100,18 @@ class NotificationsActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.post_selected_campus)
                 .setSingleChoiceItems(campuses, currentIdx) { dialog, which ->
-                    AppRepository.currentUser.campus = campuses[which]
-                    AppRepository.saveUserPrefs(this)
-                    updateCampusBanner()
                     dialog.dismiss()
+                    val user = AppRepository.currentUser
+                    lifecycleScope.launch {
+                        runCatching { RemoteRepository.updateProfile(user.name, campuses[which]) }
+                            .onSuccess {
+                                user.campus = campuses[which]
+                                updateCampusBanner()
+                            }
+                            .onFailure {
+                                Toast.makeText(this@NotificationsActivity, "Couldn't change campus: ${it.readableMessage()}", Toast.LENGTH_LONG).show()
+                            }
+                    }
                 }
                 .show()
         }

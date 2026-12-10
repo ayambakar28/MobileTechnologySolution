@@ -2,11 +2,12 @@ package com.example.myapplication.ui
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.net.Uri
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.widget.TextViewCompat
+import coil3.dispose
+import coil3.load
 import com.example.myapplication.R
 import com.example.myapplication.data.ItemStatus
 
@@ -38,16 +39,19 @@ object UiHelpers {
     }
 
     fun loadPhotoOrPlaceholder(imageView: ImageView, uriString: String?) {
-        if (!uriString.isNullOrBlank()) {
-            try {
-                imageView.setImageURI(Uri.parse(uriString))
-                imageView.imageTintList = null
-                imageView.setPadding(0, 0, 0, 0)
-                return
-            } catch (_: Exception) {
-                // Fallback to placeholder below
-            }
+        if (uriString.isNullOrBlank()) {
+            imageView.dispose()
+            showPlaceholder(imageView)
+            return
         }
+        imageView.imageTintList = null
+        imageView.setPadding(0, 0, 0, 0)
+        imageView.load(uriString) {
+            listener(onError = { _, _ -> showPlaceholder(imageView) })
+        }
+    }
+
+    private fun showPlaceholder(imageView: ImageView) {
         imageView.setImageResource(R.drawable.ic_image)
         imageView.imageTintList = ColorStateList.valueOf(
             ContextCompat.getColor(imageView.context, R.color.cf_navy_700)

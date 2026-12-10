@@ -13,9 +13,6 @@ object AppRepository {
 
     private const val PREFS_NAME = "campus_find_prefs"
     private const val KEY_ONBOARDING_DONE = "onboarding_done"
-    private const val KEY_LOGGED_IN = "logged_in"
-    private const val KEY_USER_NAME = "user_name"
-    private const val KEY_USER_CAMPUS = "user_campus"
 
     private val nowMillis = System.currentTimeMillis()
     private fun hoursAgo(h: Long): Long = nowMillis - TimeUnit.HOURS.toMillis(h)
@@ -315,31 +312,11 @@ object AppRepository {
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun loadUserPrefs(context: Context) {
-        val p = prefs(context)
-        currentUser.name = p.getString(KEY_USER_NAME, currentUser.name) ?: currentUser.name
-        currentUser.campus = p.getString(KEY_USER_CAMPUS, currentUser.campus) ?: currentUser.campus
-    }
-
-    fun saveUserPrefs(context: Context) {
-        prefs(context).edit()
-            .putString(KEY_USER_NAME, currentUser.name)
-            .putString(KEY_USER_CAMPUS, currentUser.campus)
-            .apply()
-    }
-
     fun isOnboardingDone(context: Context): Boolean =
         prefs(context).getBoolean(KEY_ONBOARDING_DONE, false)
 
     fun setOnboardingDone(context: Context, done: Boolean) {
         prefs(context).edit().putBoolean(KEY_ONBOARDING_DONE, done).apply()
-    }
-
-    fun isLoggedIn(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_LOGGED_IN, false)
-
-    fun setLoggedIn(context: Context, loggedIn: Boolean) {
-        prefs(context).edit().putBoolean(KEY_LOGGED_IN, loggedIn).apply()
     }
 
     fun getBoolPref(context: Context, key: String, default: Boolean = true): Boolean =

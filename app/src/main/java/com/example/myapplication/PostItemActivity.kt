@@ -1,9 +1,8 @@
 package com.example.myapplication
 
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.View
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
@@ -12,16 +11,21 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 import com.example.myapplication.data.AppRepository
 import com.example.myapplication.data.ItemStatus
+import com.example.myapplication.data.RemoteRepository
 import com.example.myapplication.data.ReportItem
+import com.example.myapplication.data.readableMessage
 import com.example.myapplication.databinding.ActivityPostItemBinding
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 class PostItemActivity : AppCompatActivity() {
 
@@ -51,7 +55,6 @@ class PostItemActivity : AppCompatActivity() {
     private lateinit var binding: ActivityPostItemBinding
     val draft = PostDraft(campus = AppRepository.currentUser.campus)
     private var editingItem: ReportItem? = null
-    private val handler = Handler(Looper.getMainLooper())
 
     private var step1Fragment: PostStep1Fragment? = null
     private var step2Fragment: PostStep2Fragment? = null
@@ -182,69 +185,84 @@ class PostItemActivity : AppCompatActivity() {
         binding.btnNext.isEnabled = false
         binding.btnBack.isEnabled = false
 
-        handler.postDelayed({
-            val existing = editingItem
-            if (existing != null) {
-                val updated = existing.copy(
-                    title = draft.title.ifBlank { existing.title },
-                    status = draft.status,
-                    category = draft.category.ifBlank { existing.category },
-                    colors = draft.colors.toList(),
-                    shape = draft.shape,
-                    itemType = draft.itemType,
-                    brand = draft.brand,
-                    description = draft.description,
-                    marks = draft.marks,
-                    hiddenDetail = draft.hiddenDetail,
-                    campus = draft.campus,
-                    location = draft.spot,
-                    locationNote = if (draft.spot.isNotBlank()) draft.spot else "${draft.campus} Campus",
-                    dateTimeLabel = "${draft.dateLabel}, ${draft.timeLabel}",
-                    photoUris = draft.photoUris.toList()
-                )
-                AppRepository.updateItem(updated)
-                Toast.makeText(this, "Post updated!", Toast.LENGTH_SHORT).show()
-            } else {
-                val prefix = if (draft.status == ItemStatus.LOST) "L" else "F"
-                val codeNum = (31..99).random()
-                val user = AppRepository.currentUser
-
-                val newItem = ReportItem(
-                    id = "item_${UUID.randomUUID().toString().take(8)}",
-                    code = "#$prefix$codeNum",
-                    title = draft.title.ifBlank { "Campus Item" },
-                    status = draft.status,
-                    category = draft.category.ifBlank { getString(R.string.category_other) },
-                    colors = draft.colors.toList(),
-                    shape = draft.shape,
-                    itemType = draft.itemType,
-                    brand = draft.brand,
-                    description = draft.description,
-                    marks = draft.marks,
-                    hiddenDetail = draft.hiddenDetail,
-                    campus = draft.campus,
-                    location = draft.spot,
-                    locationNote = if (draft.spot.isNotBlank()) draft.spot else "${draft.campus} Campus",
-                    postedTime = "Just now",
-                    dateTimeLabel = "${draft.dateLabel}, ${draft.timeLabel}",
-                    posterName = user.name,
-                    posterInfo = "BINUS ${user.campus} · ${user.major}",
-                    posterVerified = user.isVerified,
-                    isMine = true,
-                    isSaved = false,
-                    views = 1,
-                    inquiries = 0,
-                    photoUris = draft.photoUris.toList()
-                )
-                AppRepository.addItem(newItem, matchAlerts = draft.matchAlerts)
-                Toast.makeText(this, "Item posted successfully!", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            try {
+                savePost()
+                finish()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                binding.progressPost.visibility = View.GONE
+                binding.btnNext.isEnabled = true
+                binding.btnBack.isEnabled = true
+                Toast.makeText(this@PostItemActivity, "Couldn't save post: ${e.readableMessage()}", Toast.LENGTH_LONG).show()
             }
-            finish()
-        }, 400L)
+        }
     }
 
-    override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
-        super.onDestroy()
+    private suspend fun savePost() {
+        val photoUrls = draft.photoUris.map { uri ->
+            if (uri.startsWith("http")) uri else RemoteRepository.uploadPhoto(this, Uri.parse(uri))
+        }
+        draft.photoUris.clear()
+        draft.photoUris.addAll(photoUrls)
+
+        val existing = editingItem
+        if (existing != null) {
+            val updated = existing.copy(
+                title = draft.title.ifBlank { existing.title },
+                status = draft.status,
+                category = draft.category.ifBlank { existing.category },
+                colors = draft.colors.toList(),
+                shape = draft.shape,
+                itemType = draft.itemType,
+                brand = draft.brand,
+                description = draft.description,
+                marks = draft.marks,
+                hiddenDetail = draft.hiddenDetail,
+                campus = draft.campus,
+                location = draft.spot,
+                locationNote = if (draft.spot.isNotBlank()) draft.spot else "${draft.campus} Campus",
+                dateTimeLabel = "${draft.dateLabel}, ${draft.timeLabel}",
+                photoUris = draft.photoUris.toList()
+            )
+            RemoteRepository.updateItem(updated)
+            AppRepository.updateItem(updated)
+            Toast.makeText(this, "Post updated!", Toast.LENGTH_SHORT).show()
+        } else {
+            val prefix = if (draft.status == ItemStatus.LOST) "L" else "F"
+            val codeNum = (31..99).random()
+            val user = AppRepository.currentUser
+
+            val newItem = ReportItem(
+                id = "item_${UUID.randomUUID().toString().take(8)}",
+                code = "#$prefix$codeNum",
+                title = draft.title.ifBlank { "Campus Item" },
+                status = draft.status,
+                category = draft.category.ifBlank { getString(R.string.category_other) },
+                colors = draft.colors.toList(),
+                shape = draft.shape,
+                itemType = draft.itemType,
+                brand = draft.brand,
+                description = draft.description,
+                marks = draft.marks,
+                hiddenDetail = draft.hiddenDetail,
+                campus = draft.campus,
+                location = draft.spot,
+                locationNote = if (draft.spot.isNotBlank()) draft.spot else "${draft.campus} Campus",
+                postedTime = "Just now",
+                dateTimeLabel = "${draft.dateLabel}, ${draft.timeLabel}",
+                posterName = user.name,
+                posterInfo = "BINUS ${user.campus} · ${user.major}",
+                posterVerified = user.isVerified,
+                isMine = true,
+                isSaved = false,
+                views = 1,
+                inquiries = 0,
+                photoUris = draft.photoUris.toList()
+            )
+            AppRepository.addItem(RemoteRepository.insertItem(newItem), matchAlerts = draft.matchAlerts)
+            Toast.makeText(this, "Item posted successfully!", Toast.LENGTH_SHORT).show()
+        }
     }
 }

@@ -12,11 +12,14 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.widget.ViewPager2
 import com.example.myapplication.data.AppRepository
 import com.example.myapplication.data.ChatMessage
 import com.example.myapplication.data.ItemStatus
+import com.example.myapplication.data.RemoteRepository
 import com.example.myapplication.data.ReportItem
+import com.example.myapplication.data.readableMessage
 import com.example.myapplication.databinding.ActivityItemDetailBinding
 import com.example.myapplication.databinding.BottomSheetClaimBinding
 import com.example.myapplication.ui.DetailPhotoAdapter
@@ -24,6 +27,7 @@ import com.example.myapplication.ui.UiHelpers
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.tabs.TabLayoutMediator
+import kotlinx.coroutines.launch
 
 class ItemDetailActivity : AppCompatActivity() {
 
@@ -61,6 +65,7 @@ class ItemDetailActivity : AppCompatActivity() {
             return
         }
         AppRepository.recordItemView(item.id)
+        lifecycleScope.launch { runCatching { RemoteRepository.incrementView(item.id) } }
 
         setupToolbar()
         setupPhotos()
@@ -255,11 +260,19 @@ class ItemDetailActivity : AppCompatActivity() {
         }
 
         binding.btnMarkReturned.setOnClickListener {
-            AppRepository.updateItemStatus(item.id, ItemStatus.RETURNED)
-            UiHelpers.bindStatusBadge(binding.tvStatus, item.status)
-            bindJourney()
-            updateActionBar()
-            Toast.makeText(this, "Item marked as Returned!", Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                runCatching { RemoteRepository.updateStatus(item.id, ItemStatus.RETURNED) }
+                    .onSuccess {
+                        AppRepository.updateItemStatus(item.id, ItemStatus.RETURNED)
+                        UiHelpers.bindStatusBadge(binding.tvStatus, item.status)
+                        bindJourney()
+                        updateActionBar()
+                        Toast.makeText(this@ItemDetailActivity, "Item marked as Returned!", Toast.LENGTH_SHORT).show()
+                    }
+                    .onFailure {
+                        Toast.makeText(this@ItemDetailActivity, "Couldn't update status: ${it.readableMessage()}", Toast.LENGTH_LONG).show()
+                    }
+            }
         }
     }
 
@@ -279,14 +292,23 @@ class ItemDetailActivity : AppCompatActivity() {
                 b.tilClaimProof.error = "Please provide verification details."
                 return@setOnClickListener
             }
-            val room = AppRepository.submitClaim(item, proof, claimAttachUri)
-
-            dialog.dismiss()
-            Toast.makeText(this, "Claim sent! Opening chat...", Toast.LENGTH_SHORT).show()
-            val intent = Intent(this, ChatActivity::class.java).apply {
-                putExtra(ChatActivity.EXTRA_CHAT_ID, room.id)
+            b.btnClaimSubmit.isEnabled = false
+            lifecycleScope.launch {
+                runCatching { RemoteRepository.submitClaim(item.id, proof) }
+                    .onSuccess {
+                        val room = AppRepository.submitClaim(item, proof, claimAttachUri)
+                        dialog.dismiss()
+                        Toast.makeText(this@ItemDetailActivity, "Claim sent! Opening chat...", Toast.LENGTH_SHORT).show()
+                        val intent = Intent(this@ItemDetailActivity, ChatActivity::class.java).apply {
+                            putExtra(ChatActivity.EXTRA_CHAT_ID, room.id)
+                        }
+                        startActivity(intent)
+                    }
+                    .onFailure {
+                        b.btnClaimSubmit.isEnabled = true
+                        Toast.makeText(this@ItemDetailActivity, "Couldn't send claim: ${it.readableMessage()}", Toast.LENGTH_LONG).show()
+                    }
             }
-            startActivity(intent)
         }
 
         dialog.show()

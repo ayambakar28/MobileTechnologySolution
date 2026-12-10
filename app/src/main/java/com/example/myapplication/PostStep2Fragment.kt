@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import com.example.myapplication.databinding.FragmentPostStep2Binding
 import com.example.myapplication.databinding.ItemPhotoSlotBinding
+import com.example.myapplication.ui.UiHelpers
 import java.io.File
 import java.io.FileOutputStream
 
@@ -112,11 +113,7 @@ class PostStep2Fragment : Fragment() {
                 slot.ivPhoto.visibility = View.VISIBLE
                 slot.btnRemove.visibility = View.VISIBLE
                 slot.tvMainLabel.visibility = if (index == 0) View.VISIBLE else View.GONE
-                try {
-                    slot.ivPhoto.setImageURI(Uri.parse(photos[index]))
-                } catch (_: Exception) {
-                    slot.ivPhoto.setImageResource(R.drawable.ic_image)
-                }
+                UiHelpers.loadPhotoOrPlaceholder(slot.ivPhoto, photos[index])
             } else {
                 slot.groupAdd.visibility = View.VISIBLE
                 slot.ivPhoto.visibility = View.GONE

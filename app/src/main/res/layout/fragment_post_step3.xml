@@ -180,7 +180,8 @@
                 android:layout_height="wrap_content"
                 android:hint="@string/post_hint_spot"
                 android:imeOptions="actionDone"
-                android:inputType="textCapSentences" />
+                android:inputType="textCapSentences"
+                android:maxLength="100" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <TextView

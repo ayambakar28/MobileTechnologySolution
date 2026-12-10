@@ -2,8 +2,6 @@ package com.example.myapplication
 
 import android.content.Intent
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.activity.enableEdgeToEdge
@@ -11,14 +9,18 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.data.AppRepository
+import com.example.myapplication.data.RemoteRepository
+import com.example.myapplication.data.readableMessage
 import com.example.myapplication.databinding.ActivityLoginBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 class LoginActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityLoginBinding
-    private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,8 +49,7 @@ class LoginActivity : AppCompatActivity() {
         binding.btnSignIn.setOnClickListener { attemptSignIn() }
 
         binding.btnSso.setOnClickListener {
-            hideError()
-            proceedToMain()
+            showError("BINUS SSO is not available yet. Please sign in with your BINUS email.")
         }
 
         binding.btnForgotPassword.setOnClickListener {
@@ -61,38 +62,46 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun attemptSignIn() {
-        val nim = binding.etNim.text?.toString()?.trim().orEmpty()
+        val identifier = binding.etNim.text?.toString()?.trim().orEmpty()
         val password = binding.etPassword.text?.toString().orEmpty()
 
-        if (nim.isEmpty() || password.isEmpty()) {
+        if (identifier.isEmpty() || password.isEmpty()) {
             showError(getString(R.string.login_error_empty))
             return
         }
 
-        if (!AppRepository.validateLogin(nim, password)) {
+        if (!AppRepository.validateLogin(identifier, password)) {
             showError(getString(R.string.login_error_invalid))
             return
         }
 
-        if (nim.all { it.isDigit() } && nim.length >= 8) {
-            AppRepository.currentUser.nim = nim
+        if (!identifier.contains("@")) {
+            showError("Sign in with your BINUS email for now.")
+            return
         }
-        proceedToMain()
+
+        setLoading(true)
+        lifecycleScope.launch {
+            try {
+                RemoteRepository.signIn(identifier, password)
+                val intent = Intent(this@LoginActivity, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                }
+                startActivity(intent)
+                finish()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                setLoading(false)
+                showError("Sign in failed: ${e.readableMessage()}")
+            }
+        }
     }
 
-    private fun proceedToMain() {
-        binding.progressLogin.visibility = View.VISIBLE
-        binding.btnSignIn.isEnabled = false
-        binding.btnSso.isEnabled = false
-
-        handler.postDelayed({
-            AppRepository.setLoggedIn(this, true)
-            val intent = Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            }
-            startActivity(intent)
-            finish()
-        }, 450L)
+    private fun setLoading(loading: Boolean) {
+        binding.progressLogin.visibility = if (loading) View.VISIBLE else View.GONE
+        binding.btnSignIn.isEnabled = !loading
+        binding.btnSso.isEnabled = !loading
     }
 
     private fun showError(msg: String) {
@@ -102,10 +111,5 @@ class LoginActivity : AppCompatActivity() {
 
     private fun hideError() {
         binding.tvLoginError.visibility = View.GONE
-    }
-
-    override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
-        super.onDestroy()
     }
 }
