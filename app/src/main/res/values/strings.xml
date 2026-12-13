@@ -49,6 +49,27 @@
     <string name="login_footer">Only active BINUS students can use CampusFind.</string>
     <string name="login_error_empty">Please enter your NIM and password.</string>
     <string name="login_error_invalid">NIM or password is incorrect.</string>
+    <string name="login_no_account">Don\'t have an account?</string>
+    <string name="login_create_account">Register</string>
+
+    <!-- Register -->
+    <string name="register_title">Create Student Account</string>
+    <string name="register_subtitle">Register with your BINUS email to join CampusFind</string>
+    <string name="register_label_name">Full Name</string>
+    <string name="register_hint_name">e.g. Rina Putri</string>
+    <string name="register_label_nim">Student ID (NIM)</string>
+    <string name="register_hint_nim">e.g. 2501234567</string>
+    <string name="register_label_email">BINUS Email</string>
+    <string name="register_hint_email">e.g. rina.putri@binus.ac.id</string>
+    <string name="register_label_campus">Campus</string>
+    <string name="register_hint_campus">Select your campus</string>
+    <string name="register_label_major">Major</string>
+    <string name="register_hint_major">e.g. Computer Science</string>
+    <string name="register_hint_password">At least 6 characters</string>
+    <string name="register_label_confirm_password">Confirm Password</string>
+    <string name="register_hint_confirm_password">Re-enter your password</string>
+    <string name="register_submit">Create Account</string>
+    <string name="register_have_account">Already have an account?</string>
 
     <!-- Header & Home -->
     <string name="header_subtitle_default">BINUS University</string>

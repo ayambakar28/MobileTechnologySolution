@@ -17,12 +17,16 @@ import com.example.myapplication.data.readableMessage
 import com.example.myapplication.databinding.ActivityNotificationsBinding
 import com.example.myapplication.ui.NotificationAdapter
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import io.github.jan.supabase.realtime.RealtimeChannel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class NotificationsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityNotificationsBinding
     private lateinit var adapter: NotificationAdapter
+    private var realtimeChannel: RealtimeChannel? = null
     private var selectedType: NotifType? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,8 +42,11 @@ class NotificationsActivity : AppCompatActivity() {
         }
 
         adapter = NotificationAdapter { notif ->
-            notif.isUnread = false
-            renderNotifications()
+            if (notif.isUnread) {
+                notif.isUnread = false
+                renderNotifications()
+                lifecycleScope.launch { runCatching { RemoteRepository.markNotificationRead(notif.id) } }
+            }
             when {
                 notif.relatedChatId != null -> {
                     val intent = Intent(this, ChatActivity::class.java).apply {
@@ -67,6 +74,7 @@ class NotificationsActivity : AppCompatActivity() {
                     R.id.action_mark_all_read -> {
                         AppRepository.markAllNotificationsRead()
                         renderNotifications()
+                        lifecycleScope.launch { runCatching { RemoteRepository.markAllNotificationsRead() } }
                         Toast.makeText(this, "All notifications marked as read", Toast.LENGTH_SHORT).show()
                         true
                     }
@@ -118,6 +126,43 @@ class NotificationsActivity : AppCompatActivity() {
 
         updateCampusBanner()
         renderNotifications()
+        loadAndSubscribeNotifications()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            runCatching { RemoteRepository.loadNotifications() }
+                .onSuccess { renderNotifications() }
+        }
+    }
+
+    private fun loadAndSubscribeNotifications() {
+        lifecycleScope.launch {
+            runCatching { RemoteRepository.loadNotifications() }
+                .onSuccess { renderNotifications() }
+            runCatching {
+                realtimeChannel = RemoteRepository.subscribeToNotifications(lifecycleScope) { notif ->
+                    runOnUiThread {
+                        if (AppRepository.notifications.none { it.id == notif.id }) {
+                            AppRepository.notifications.add(0, notif)
+                            renderNotifications()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        val channelToClose = realtimeChannel
+        realtimeChannel = null
+        if (channelToClose != null) {
+            CoroutineScope(Dispatchers.IO).launch {
+                RemoteRepository.unsubscribeChannel(channelToClose)
+            }
+        }
+        super.onDestroy()
     }
 
     private fun updateCampusBanner() {
