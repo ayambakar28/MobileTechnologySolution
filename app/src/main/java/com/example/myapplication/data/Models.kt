@@ -24,6 +24,7 @@ data class ReportItem(
     val locationNote: String = "",
     val postedTime: String = "Just now",
     val dateTimeLabel: String = "Today",
+    val posterId: String = "",
     val posterName: String = "Rina Putri",
     val posterInfo: String = "BINUS Kemanggisan · Computer Science",
     val posterVerified: Boolean = true,
@@ -65,6 +66,8 @@ sealed class ChatMessage {
 
 data class ChatRoom(
     val id: String,
+    val ownerId: String = "",
+    val claimerId: String = "",
     val peerName: String,
     val peerVerified: Boolean = true,
     val isOnline: Boolean = true,

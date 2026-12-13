@@ -13,15 +13,22 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.data.AppRepository
 import com.example.myapplication.data.ChatMessage
 import com.example.myapplication.data.ChatRoom
 import com.example.myapplication.data.ItemStatus
+import com.example.myapplication.data.RemoteRepository
+import com.example.myapplication.data.readableMessage
 import com.example.myapplication.databinding.ActivityChatBinding
 import com.example.myapplication.databinding.BottomSheetAttachBinding
 import com.example.myapplication.ui.ChatMessageAdapter
 import com.example.myapplication.ui.UiHelpers
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import io.github.jan.supabase.realtime.RealtimeChannel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 
@@ -34,7 +41,8 @@ class ChatActivity : AppCompatActivity() {
     private lateinit var binding: ActivityChatBinding
     private lateinit var room: ChatRoom
     private lateinit var adapter: ChatMessageAdapter
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var realtimeChannel: RealtimeChannel? = null
+    private var isSending = false
     private var pendingPhotoUri: String? = null
     private var pendingPhotoName: String = "photo.jpg"
 
@@ -86,6 +94,7 @@ class ChatActivity : AppCompatActivity() {
         bindHeaderAndContext()
         setupListeners()
         renderMessages()
+        loadAndSubscribeMessages()
     }
 
     private fun bindHeaderAndContext() {
@@ -121,9 +130,20 @@ class ChatActivity : AppCompatActivity() {
                         true
                     }
                     R.id.action_mark_returned -> {
-                        AppRepository.updateItemStatus(room.itemId, ItemStatus.RETURNED)
-                        UiHelpers.bindStatusBadge(binding.tvItemStatus, room.itemStatus)
-                        renderMessages()
+                        lifecycleScope.launch {
+                            runCatching {
+                                RemoteRepository.updateStatus(room.itemId, ItemStatus.RETURNED)
+                                RemoteRepository.sendSystemMessage(room.id, "Item marked as Returned")
+                            }.onSuccess { sysMsg ->
+                                AppRepository.updateItemStatus(room.itemId, ItemStatus.RETURNED)
+                                room.itemStatus = ItemStatus.RETURNED
+                                appendMessageIfNew(sysMsg)
+                                UiHelpers.bindStatusBadge(binding.tvItemStatus, room.itemStatus)
+                                Toast.makeText(this@ChatActivity, "Item marked as Returned!", Toast.LENGTH_SHORT).show()
+                            }.onFailure {
+                                Toast.makeText(this@ChatActivity, "Couldn't update status: ${it.readableMessage()}", Toast.LENGTH_LONG).show()
+                            }
+                        }
                         true
                     }
                     R.id.action_report_user -> {
@@ -131,9 +151,16 @@ class ChatActivity : AppCompatActivity() {
                         true
                     }
                     R.id.action_block_user -> {
-                        room.isArchived = true
-                        Toast.makeText(this, "Conversation archived and user blocked.", Toast.LENGTH_SHORT).show()
-                        finish()
+                        lifecycleScope.launch {
+                            runCatching { RemoteRepository.setRoomArchived(room, true) }
+                                .onSuccess {
+                                    Toast.makeText(this@ChatActivity, "Conversation archived and user blocked.", Toast.LENGTH_SHORT).show()
+                                    finish()
+                                }
+                                .onFailure {
+                                    Toast.makeText(this@ChatActivity, "Couldn't archive chat: ${it.readableMessage()}", Toast.LENGTH_LONG).show()
+                                }
+                        }
                         true
                     }
                     else -> false
@@ -152,36 +179,90 @@ class ChatActivity : AppCompatActivity() {
         binding.btnSend.setOnClickListener {
             val text = binding.etMessage.text?.toString()?.trim().orEmpty()
             val photoUri = pendingPhotoUri
-            if (AppRepository.sendChatMessage(room, text, photoUri, pendingPhotoName)) {
-                if (photoUri != null) clearPhotoPreview()
-                binding.etMessage.setText("")
-                renderMessages()
-                scheduleSimulatedReply(text.ifBlank { "photo" })
+            sendMessage(text, photoUri, pendingPhotoName)
+        }
+    }
+
+    private fun loadAndSubscribeMessages() {
+        lifecycleScope.launch {
+            runCatching { RemoteRepository.loadMessages(room.id) }
+                .onSuccess { renderMessages() }
+            runCatching { RemoteRepository.markMessagesAsRead(room.id) }
+            runCatching {
+                realtimeChannel = RemoteRepository.subscribeToRoomMessages(lifecycleScope, room.id) { msg ->
+                    runOnUiThread {
+                        appendMessageIfNew(msg)
+                        val isIncoming = (msg is ChatMessage.Text && !msg.isOutgoing) ||
+                            (msg is ChatMessage.Image && !msg.isOutgoing)
+                        if (isIncoming) {
+                            lifecycleScope.launch { runCatching { RemoteRepository.markMessagesAsRead(room.id) } }
+                        }
+                    }
+                }
             }
         }
     }
 
     private fun sendTextMessage(text: String) {
-        if (AppRepository.sendChatMessage(room, text)) {
-            renderMessages()
-            scheduleSimulatedReply(text)
+        sendMessage(text, null, "photo.jpg")
+    }
+
+    private fun sendMessage(text: String, photoUri: String?, photoName: String) {
+        if (isSending) return
+        val cleanText = text.trim()
+        if (photoUri == null && cleanText.isEmpty()) return
+
+        isSending = true
+        binding.btnSend.isEnabled = false
+        lifecycleScope.launch {
+            val result = runCatching {
+                if (photoUri != null) {
+                    val caption = cleanText.ifBlank { "Photo attachment" }
+                    RemoteRepository.sendImageMessage(
+                        context = this@ChatActivity,
+                        roomId = room.id,
+                        imageUri = Uri.parse(photoUri),
+                        filename = photoName,
+                        caption = caption
+                    )
+                } else {
+                    RemoteRepository.sendTextMessage(room.id, cleanText)
+                }
+            }
+            isSending = false
+            binding.btnSend.isEnabled = true
+
+            result.onSuccess { savedMsg ->
+                if (photoUri != null) clearPhotoPreview()
+                binding.etMessage.setText("")
+                appendMessageIfNew(savedMsg)
+            }.onFailure {
+                Toast.makeText(this@ChatActivity, "Couldn't send message: ${it.readableMessage()}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
-    private fun scheduleSimulatedReply(userText: String) {
-        handler.removeCallbacksAndMessages(null)
-        val firstName = room.peerName.substringBefore(" ")
-        binding.tvTyping.text = getString(R.string.chat_typing_format, firstName)
-        binding.tvTyping.visibility = View.VISIBLE
-        handler.postDelayed({
-            binding.tvTyping.visibility = View.GONE
-            AppRepository.generateSimulatedReply(room, userText)
-            renderMessages()
-        }, 1100L)
+    private fun appendMessageIfNew(msg: ChatMessage) {
+        if (room.messages.none { it.id == msg.id }) {
+            room.messages.add(msg)
+        }
+        room.lastMessage = when (msg) {
+            is ChatMessage.Text -> msg.text
+            is ChatMessage.Image -> "Photo: ${msg.caption}"
+            is ChatMessage.System -> msg.text
+        }
+        if (msg.time.isNotBlank()) room.lastTime = msg.time
+        renderMessages()
     }
 
     override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
+        val channelToClose = realtimeChannel
+        realtimeChannel = null
+        if (channelToClose != null) {
+            CoroutineScope(Dispatchers.IO).launch {
+                RemoteRepository.unsubscribeChannel(channelToClose)
+            }
+        }
         super.onDestroy()
     }
 

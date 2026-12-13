@@ -7,10 +7,16 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.data.AppRepository
 import com.example.myapplication.data.ItemStatus
+import com.example.myapplication.data.RemoteRepository
 import com.example.myapplication.databinding.FragmentChatListBinding
 import com.example.myapplication.ui.ChatRoomAdapter
+import io.github.jan.supabase.realtime.RealtimeChannel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class ChatListFragment : Fragment() {
 
@@ -18,6 +24,7 @@ class ChatListFragment : Fragment() {
     private val binding get() = _binding!!
 
     private lateinit var adapter: ChatRoomAdapter
+    private var realtimeChannel: RealtimeChannel? = null
     private var query: String = ""
     private var filterMode: Int = R.id.chip_chat_all
     private var showingArchived = false
@@ -71,11 +78,35 @@ class ChatListFragment : Fragment() {
         }
 
         renderChats()
+        subscribeToRealtime()
     }
 
     override fun onResume() {
         super.onResume()
+        refreshChatRooms()
+    }
+
+    private fun refreshChatRooms() {
         renderChats()
+        viewLifecycleOwner.lifecycleScope.launch {
+            runCatching { RemoteRepository.loadChatRooms() }
+                .onSuccess { if (_binding != null) renderChats() }
+        }
+    }
+
+    private fun subscribeToRealtime() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            runCatching {
+                realtimeChannel = RemoteRepository.subscribeToChatList(viewLifecycleOwner.lifecycleScope) {
+                    if (_binding != null) {
+                        viewLifecycleOwner.lifecycleScope.launch {
+                            runCatching { RemoteRepository.loadChatRooms() }
+                                .onSuccess { if (_binding != null) renderChats() }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun renderChats() {
@@ -123,6 +154,13 @@ class ChatListFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        val channelToClose = realtimeChannel
+        realtimeChannel = null
+        if (channelToClose != null) {
+            CoroutineScope(Dispatchers.IO).launch {
+                RemoteRepository.unsubscribeChannel(channelToClose)
+            }
+        }
         super.onDestroyView()
         _binding = null
     }

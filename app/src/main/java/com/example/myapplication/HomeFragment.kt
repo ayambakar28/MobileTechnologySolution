@@ -6,11 +6,16 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.data.AppRepository
 import com.example.myapplication.data.ItemStatus
+import com.example.myapplication.data.RemoteRepository
+import com.example.myapplication.data.readableMessage
 import com.example.myapplication.databinding.FragmentHomeBinding
 import com.example.myapplication.ui.ReportAdapter
+import kotlinx.coroutines.launch
 
 class HomeFragment : Fragment() {
 
@@ -40,8 +45,21 @@ class HomeFragment : Fragment() {
                 startActivity(intent)
             },
             onBookmarkClick = { item ->
-                item.isSaved = !item.isSaved
+                val newSaved = !item.isSaved
+                item.isSaved = newSaved
                 renderItems()
+                viewLifecycleOwner.lifecycleScope.launch {
+                    runCatching { RemoteRepository.toggleSavedItem(item.id, newSaved) }
+                        .onFailure {
+                            item.isSaved = !newSaved
+                            if (_binding != null) renderItems()
+                            Toast.makeText(
+                                requireContext(),
+                                "Couldn't update saved item: ${it.readableMessage()}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                }
             }
         )
         binding.rvItems.adapter = adapter
@@ -90,6 +108,10 @@ class HomeFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         refreshUi()
+        viewLifecycleOwner.lifecycleScope.launch {
+            runCatching { RemoteRepository.refreshItems() }
+                .onSuccess { if (_binding != null) refreshUi() }
+        }
     }
 
     private fun refreshUi() {

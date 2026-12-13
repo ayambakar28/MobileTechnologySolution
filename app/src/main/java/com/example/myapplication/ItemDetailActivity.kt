@@ -2,6 +2,7 @@ package com.example.myapplication
 
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -90,13 +91,28 @@ class ItemDetailActivity : AppCompatActivity() {
                     true
                 }
                 R.id.action_save -> {
-                    item.isSaved = !item.isSaved
+                    val newSaved = !item.isSaved
+                    item.isSaved = newSaved
                     updateSaveMenuIcon()
-                    Toast.makeText(
-                        this,
-                        if (item.isSaved) "Saved to your items" else "Removed from saved items",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    lifecycleScope.launch {
+                        runCatching { RemoteRepository.toggleSavedItem(item.id, newSaved) }
+                            .onSuccess {
+                                Toast.makeText(
+                                    this@ItemDetailActivity,
+                                    if (newSaved) "Saved to your items" else "Removed from saved items",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            .onFailure {
+                                item.isSaved = !newSaved
+                                updateSaveMenuIcon()
+                                Toast.makeText(
+                                    this@ItemDetailActivity,
+                                    "Couldn't update saved item: ${it.readableMessage()}",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                    }
                     true
                 }
                 R.id.action_report -> {
@@ -248,11 +264,21 @@ class ItemDetailActivity : AppCompatActivity() {
         }
 
         binding.btnChat.setOnClickListener {
-            val room = AppRepository.getOrCreateChatForItem(item)
-            val intent = Intent(this, ChatActivity::class.java).apply {
-                putExtra(ChatActivity.EXTRA_CHAT_ID, room.id)
+            binding.btnChat.isEnabled = false
+            lifecycleScope.launch {
+                runCatching { RemoteRepository.getOrCreateChatRoom(item) }
+                    .onSuccess { room ->
+                        binding.btnChat.isEnabled = true
+                        val intent = Intent(this@ItemDetailActivity, ChatActivity::class.java).apply {
+                            putExtra(ChatActivity.EXTRA_CHAT_ID, room.id)
+                        }
+                        startActivity(intent)
+                    }
+                    .onFailure {
+                        binding.btnChat.isEnabled = true
+                        Toast.makeText(this@ItemDetailActivity, "Couldn't open chat: ${it.readableMessage()}", Toast.LENGTH_LONG).show()
+                    }
             }
-            startActivity(intent)
         }
 
         binding.btnClaim.setOnClickListener {
@@ -294,9 +320,23 @@ class ItemDetailActivity : AppCompatActivity() {
             }
             b.btnClaimSubmit.isEnabled = false
             lifecycleScope.launch {
-                runCatching { RemoteRepository.submitClaim(item.id, proof) }
-                    .onSuccess {
-                        val room = AppRepository.submitClaim(item, proof, claimAttachUri)
+                runCatching {
+                    RemoteRepository.submitClaim(item.id, proof)
+                    val room = RemoteRepository.getOrCreateChatRoom(item)
+                    RemoteRepository.sendTextMessage(room.id, "Claim verification: $proof")
+                    claimAttachUri?.let { uriStr ->
+                        RemoteRepository.sendImageMessage(
+                            context = this@ItemDetailActivity,
+                            roomId = room.id,
+                            imageUri = Uri.parse(uriStr),
+                            filename = "proof_photo.jpg",
+                            caption = "Claim proof photo"
+                        )
+                    }
+                    room
+                }
+                    .onSuccess { room ->
+                        item.inquiries += 1
                         dialog.dismiss()
                         Toast.makeText(this@ItemDetailActivity, "Claim sent! Opening chat...", Toast.LENGTH_SHORT).show()
                         val intent = Intent(this@ItemDetailActivity, ChatActivity::class.java).apply {

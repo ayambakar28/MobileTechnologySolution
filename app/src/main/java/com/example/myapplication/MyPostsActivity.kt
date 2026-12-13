@@ -107,6 +107,10 @@ class MyPostsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         renderList()
+        lifecycleScope.launch {
+            runCatching { RemoteRepository.refreshItems() }
+                .onSuccess { renderList() }
+        }
     }
 
     private fun showPostOptions(anchor: View, item: ReportItem) {

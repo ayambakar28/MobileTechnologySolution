@@ -52,6 +52,10 @@ class LoginActivity : AppCompatActivity() {
             showError("BINUS SSO is not available yet. Please sign in with your BINUS email.")
         }
 
+        binding.btnGoRegister.setOnClickListener {
+            startActivity(Intent(this, RegisterActivity::class.java))
+        }
+
         binding.btnForgotPassword.setOnClickListener {
             MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.login_forgot_password)
@@ -75,15 +79,16 @@ class LoginActivity : AppCompatActivity() {
             return
         }
 
-        if (!identifier.contains("@")) {
-            showError("Sign in with your BINUS email for now.")
-            return
-        }
-
         setLoading(true)
         lifecycleScope.launch {
             try {
-                RemoteRepository.signIn(identifier, password)
+                val email = if (identifier.contains("@")) {
+                    identifier
+                } else {
+                    RemoteRepository.resolveEmailForNim(identifier)
+                        ?: error("No account found for NIM $identifier. Please register first.")
+                }
+                RemoteRepository.signIn(email, password)
                 val intent = Intent(this@LoginActivity, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
                 }
